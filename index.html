@@ -63,6 +63,11 @@ footer div{max-width:680px;margin:0 auto;display:flex;gap:10px;align-items:cente
 (function () {
   'use strict';
 
+  /* رابط الاستقبال على درايف المعلم (ينتهي بـ /exec). فاضي = الدكتور بينزّل الملف وبيبعته بإيده */
+  var UPLOAD_URL = 'https://script.google.com/macros/s/AKfycbwPg5OfDGlvLN4YBCfLzIhall9UQjok7AW4f-K4gdFoS5y4MvOLCd316xYJDq3CTfjTPQ/exec';
+  /* المفتاح بيجي بآخر رابط الدكتور (#k=…) ومش مكتوب بالصفحة */
+  var KEY = (location.hash.match(/k=([a-z0-9]+)/) || [])[1] || '';
+
   var SECTIONS = [
     ['المواعيد والتنبيه', [
       { id: 'travel', q: 'أيام دوامك بكل عيادة، وقديش بياخد الطريق بيناتهم؟' },
@@ -485,6 +490,39 @@ footer div{max-width:680px;margin:0 auto;display:flex;gap:10px;align-items:cente
     a.remove();
   }
 
+  /* بيرفع الملف على درايف. نجاح بس إذا السيرفر قال صراحة إنه انحفظ */
+  function upload(blob, id) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result).split(',')[1]); };
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    }).then(function (base64) {
+      /* نص عادي بلا ترويسات، حتى Apps Script يقبله من صفحة برّا جوجل */
+      return fetch(UPLOAD_URL, { method: 'POST', body: KEY + '\n' + id + '\n' + base64 });
+    }).then(function (r) { return r.json(); }).then(function (answer) {
+      if (!answer.ok) throw new Error(answer.why);
+    });
+  }
+
+  function sendButton(made) {
+    var note = el('p', { role: 'status' });
+    var button = el('button', { type: 'button', class: 'primary', text: 'ابعته إلنا' });
+    var id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); /* ثابت لإعادة المحاولة */
+    button.addEventListener('click', function () {
+      button.disabled = true;
+      note.textContent = 'عم ينبعت… خلّي الصفحة مفتوحة.';
+      upload(made.blob, id).then(function () {
+        button.textContent = 'انبعت ✅';
+        note.textContent = 'وصلنا. شكراً يا دكتور.';
+      }, function () {
+        button.disabled = false;
+        note.textContent = 'ما تأكدنا إنه وصل. اكبس «ابعته إلنا» مرة تانية (ما بيتكرر)، أو نزّل الملف وابعته على واتساب.';
+      });
+    });
+    return [button, note];
+  }
+
   function showResult(made) {
     var name = 'طلبات_العيادة_' + new Date().toISOString().slice(0, 10) + '.zip';
     var box = document.getElementById('result');
@@ -493,14 +531,22 @@ footer div{max-width:680px;margin:0 auto;display:flex;gap:10px;align-items:cente
     var file = new File([made.blob], name, { type: 'application/zip' });
     var canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
     box.appendChild(el('h2', { text: 'الملف جاهز ✅', style: 'margin-top:0' }));
-    box.appendChild(el('p', { text: 'فيه ' + made.count + ' أجوبة مع التسجيلات والمرفقات (' + Math.max(0.1, made.blob.size / 1048576).toFixed(1) + ' ميغا). نزّله وابعته إلنا على واتساب كـ«مستند».' }));
+    var direct = UPLOAD_URL && KEY && made.blob.size < 29 * 1048576;
+    box.appendChild(el('p', { text: 'فيه ' + made.count + ' أجوبة مع التسجيلات والمرفقات (' + Math.max(0.1, made.blob.size / 1048576).toFixed(1) + ' ميغا). ' +
+      (direct ? 'اكبس «ابعته إلنا».' : 'نزّله وابعته إلنا على واتساب كـ«مستند».') }));
     var row = el('div', { class: 'row' });
+    if (direct) {
+      var parts = sendButton(made);
+      row.appendChild(parts[0]);
+      box.appendChild(parts[1]);
+      canShare = false;
+    }
     if (canShare) {
       row.appendChild(el('button', { type: 'button', class: 'primary', text: 'ابعته (واتساب أو غيره)', onclick: function () {
         navigator.share({ files: [file], title: 'طلبات البرنامج' }).catch(function () {});
       } }));
     }
-    row.appendChild(el('button', { type: 'button', class: canShare ? '' : 'primary', text: 'نزّل الملف', onclick: function () { download(made.blob, name); } }));
+    row.appendChild(el('button', { type: 'button', class: canShare || direct ? '' : 'primary', text: 'نزّل الملف', onclick: function () { download(made.blob, name); } }));
     box.appendChild(row);
     box.scrollIntoView({ behavior: 'smooth', block: 'center' });
     window.lastPackage = made.blob;
