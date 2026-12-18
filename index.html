@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>سِلك — طلبات البرنامج</title>
+<style>
+:root{--bg:#eef2f3;--surface:#fff;--ink:#132f36;--muted:#536a72;--line:#d5dee1;--deep:#0b1a21;--accent:#0d5c6b;--rec:#b3263e;--ok:#24703f;--warn:#fff6dc}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Segoe UI",system-ui,"Noto Sans Arabic",Tahoma,sans-serif}
+header{background:var(--deep);color:#fff;padding:22px 16px}
+header div,main{max-width:680px;margin:0 auto}
+header h1{margin:0;font-size:24px}
+header p{margin:6px 0 0;color:#bcd2d8}
+main{padding:14px 14px 150px}
+h2{font-size:18px;margin:26px 4px 10px}
+.note{background:var(--warn);border:1px solid #ecd9a0;border-radius:10px;padding:10px 14px;font-size:14px;color:#5c4300;margin-bottom:8px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+.card.done{border-color:var(--ok);border-inline-start-width:6px}
+.card h3{margin:0 0 2px;font-size:16px}
+.hint{color:var(--muted);font-size:14px;margin:0 0 8px}
+input[type=text],input[type=email],textarea{font:inherit;color:inherit;width:100%;border:1px solid #b9c7cc;border-radius:9px;padding:8px 11px;margin-top:8px;background:#fff}
+textarea{resize:vertical;min-height:46px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+button,.btn{font:inherit;cursor:pointer;background:#fff;color:var(--ink);border:1px solid #b9c7cc;border-radius:10px;padding:8px 14px;min-height:44px;display:inline-flex;align-items:center;gap:7px}
+button:focus-visible,.btn:focus-within,input:focus-visible,textarea:focus-visible{outline:3px solid #2b8fa3;outline-offset:2px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+button.rec{border-color:var(--rec);color:var(--rec);font-weight:700}
+button.rec.live{background:var(--rec);color:#fff}
+button.chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.dot{width:11px;height:11px;border-radius:50%;background:currentColor}
+.clip{display:flex;gap:8px;align-items:center;margin-top:8px;background:#f2f6f7;border-radius:9px;padding:6px 8px}
+.clip audio{flex:1;min-width:0;height:38px}
+.clip span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.clip button{min-height:34px;padding:2px 10px;font-size:13px}
+.visually-hidden{position:absolute;width:1px;height:1px;opacity:0}
+footer{position:fixed;inset-inline:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 14px;z-index:5}
+footer div{max-width:680px;margin:0 auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+#status{font-size:14px;color:var(--muted)}
+#result{background:#e3f2e8;border:1px solid #a9d3b8;border-radius:14px;padding:16px;margin-top:18px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div>
+  <h1>سِلك — شو بدنا منك يا دكتور</h1>
+  <p>جاوب متل ما بيريحك: سجّل بصوتك، أو اكتب. اللي ما بتعرفه هلّق اتركه فاضي. وبالآخر اكبس «جهّز الملف» وابعته إلنا.</p>
+</div></header>
+<main>
+  <div class="note">⚠️ لا تكتب ولا تسجّل أي <b>كلمة سر</b>. وقبل ما ترفق أي جدول بدّل أسماء المرضى وأرقامهم بوهمية (الخط فوق الاسم مش كافي بملف إكسل أو PDF).</div>
+  <div class="note" id="nomic" hidden>التسجيل من جوّا الصفحة مش متاح على هالمتصفح. افتحها بمتصفح كروم أو سفاري، أو اكبس «أرفق تسجيل» وسجّل من مسجّل الجوال.</div>
+  <div class="note" id="nosave" hidden>الحفظ التلقائي مش شغّال على هالمتصفح: لا تسكّر الصفحة قبل ما تنزّل الملف أو تبعته.</div>
+  <div id="form"></div>
+  <div id="result" hidden></div>
+</main>
+<footer><div>
+  <span id="status" role="status"></span>
+  <button class="primary" id="build">جهّز الملف</button>
+</div></footer>
+
+<script>
+(function () {
+  'use strict';
+
+  var SECTIONS = [
+    ['المواعيد والتنبيه', [
+      { id: 'travel', q: 'أيام دوامك بكل عيادة، وقديش بياخد الطريق بيناتهم؟' },
+      { id: 'duration', q: 'قديش مدة الموعد عندك عادةً؟', chips: ['15 دقيقة', '20 دقيقة', '30 دقيقة', '45 دقيقة', 'ساعة'] },
+      { id: 'remind', q: 'قديش قبل الموعد بدك التنبيه على الجوال؟', chips: ['10 دقايق', '15 دقيقة', 'نص ساعة', 'ساعة'] },
+      { id: 'summary', q: 'أي ساعة بدك يوصلك ملخص آخر اليوم؟', chips: ['8 بالليل', '9 بالليل', '10 بالليل'] }
+    ]],
+    ['الحساب', [
+      { id: 'currency', q: 'بأي عملة بتحاسب؟', hint: 'وإذا أكتر من عملة احكيلنا.' },
+      { id: 'payment', q: 'كيف بيدفع المريض؟', chips: ['دفعة أولى وأقساط', 'كل جلسة لحالها', 'الاتنين'] },
+      { id: 'split', q: 'هل بتختلف الحسابات أو النسب بين عيادة وعيادة؟', hint: 'مثلاً العيادة بتاخد نسبة، أو هي اللي بتقبض.' }
+    ]],
+    ['ملف المريض', [
+      { id: 'fields', q: 'شو المعلومات اللي بدك ياها بملف المريض؟' },
+      { id: 'plan', q: 'شو مراحل خطة العلاج اللي بتمشي عليها عادةً؟' },
+      { id: 'report', q: 'ورجينا كيف بتكتب تقرير الزيارة', hint: 'صورة أو ملف لتقرير قديم (بلا اسم المريض)، أو احكيه بصوتك.', files: true },
+      { id: 'current', q: 'وين محفوظين مرضاك الحاليين، وكم عددهم تقريباً؟', chips: ['ورق', 'إكسل', 'برنامج', 'بالعيادات نفسها'], multi: true }
+    ]],
+    ['للتركيب بعدين', [
+      { id: 'gmail', q: 'حساب الجيميل اللي بتوصله إيميلات العيادات', hint: 'العنوان بس، بلا كلمة السر.', input: 'email' },
+      { id: 'phone', q: 'شو نوع جوالك؟', chips: ['آيفون', 'أندرويد'] },
+      { id: 'city', q: 'بأي مدينة بتشتغل؟', hint: 'لضبط ساعة التنبيه.' }
+    ]],
+    ['رأيك', [
+      { id: 'demo', q: 'شو بدك نغيّر أو نزيد على النسخة التجريبية؟', files: true }
+    ]]
+  ];
+
+  function blankAnswer() { return { text: '', chips: [], voices: [], files: [] }; }
+  function blankClinic() { return { name: '', email: '', answer: blankAnswer() }; }
+
+  var data = { name: '', clinics: [blankClinic(), blankClinic(), blankClinic()], answers: {} };
+  var form = document.getElementById('form');
+  var statusEl = document.getElementById('status');
+  var canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  var recorder = null;
+  var asking = false;   /* ناطرين إذن الميكروفون */
+  var dirty = false;
+  var revision = 0;
+
+  function el(tag, props, children) {
+    var node = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) {
+      if (k === 'text') node.textContent = props[k];
+      else if (k === 'class') node.className = props[k];
+      else if (k.slice(0, 2) === 'on') node.addEventListener(k.slice(2), props[k]);
+      else node.setAttribute(k, props[k]);
+    });
+    (children || []).forEach(function (c) { if (c) node.appendChild(c); });
+    return node;
+  }
+
+  /* ---------- الحفظ التلقائي على الجهاز نفسه ---------- */
+
+  var db = null, saveTimer = 0;
+  function openDb() {
+    return new Promise(function (resolve) {
+      try {
+        var req = indexedDB.open('silk-requests', 1);
+        req.onupgradeneeded = function () { req.result.createObjectStore('draft'); };
+        req.onsuccess = function () { db = req.result; resolve(); };
+        req.onerror = function () { resolve(); };
+      } catch (e) { resolve(); }
+    });
+  }
+  function loadDraft() {
+    return new Promise(function (resolve) {
+      if (!db) return resolve();
+      var req = db.transaction('draft').objectStore('draft').get('current');
+      req.onsuccess = function () { if (req.result) data = req.result; resolve(); };
+      req.onerror = function () { resolve(); };
+    });
+  }
+  function saveFailed() { document.getElementById('nosave').hidden = false; }
+  function save() {
+    clearTimeout(saveTimer);
+    if (!db || !dirty) return;
+    var saving = revision;
+    try {
+      var tx = db.transaction('draft', 'readwrite');
+      tx.objectStore('draft').put(data, 'current');
+      /* بس إذا ما تغيّر شي بعد ما بلّش الحفظ */
+      tx.oncomplete = function () { if (saving === revision) dirty = false; };
+      tx.onerror = tx.onabort = saveFailed;
+    } catch (e) { saveFailed(); }
+  }
+  function changed() {
+    dirty = true;
+    revision++;
+    var old = document.getElementById('result');
+    old.hidden = true;
+    old.textContent = '';
+    progress();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 300);
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) save(); });
+  window.addEventListener('pagehide', save);
+  window.addEventListener('beforeunload', function (e) {
+    if (dirty || recorder) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  /* ---------- التسجيل والمرفقات ---------- */
+
+  function mimeType() {
+    var types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+    for (var i = 0; i < types.length; i++) if (MediaRecorder.isTypeSupported(types[i])) return types[i];
+    return '';
+  }
+
+  /* بعد رفض الميكروفون بيظهر زر «أرفق تسجيل» بكل الأسئلة */
+  function offerFallback() {
+    canRecord = false;
+    document.getElementById('nomic').hidden = false;
+    Array.prototype.forEach.call(document.querySelectorAll('.fallback'), function (n) { n.hidden = false; });
+  }
+
+  function toggleRecord(button, label, answer, redraw) {
+    if (asking) return;
+    if (recorder) {
+      var mine = recorder.button === button;
+      if (recorder.media.state !== 'inactive') recorder.media.stop();
+      if (mine) return;
+    }
+    asking = true;
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      asking = false;
+      var type = mimeType();
+      var media = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+      var chunks = [], started = Date.now();
+      var tick = setInterval(function () {
+        var s = Math.floor((Date.now() - started) / 1000);
+        label.textContent = 'وقّف التسجيل ' + Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2);
+      }, 500);
+      media.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
+      media.onstop = function () {
+        clearInterval(tick);
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        if (recorder && recorder.media === media) recorder = null;
+        button.classList.remove('live');
+        label.textContent = 'سجّل بصوتك';
+        if (chunks.length) {
+          var blob = new Blob(chunks, { type: media.mimeType || type });
+          answer.voices.push({ blob: blob, type: blob.type });
+          changed();
+          redraw();
+        }
+      };
+      media.start(1000);
+      recorder = { media: media, button: button };
+      button.classList.add('live');
+      label.textContent = 'وقّف التسجيل 0:00';
+    }).catch(function () {
+      asking = false;
+      offerFallback();
+      alert('ما قدرت أفتح الميكروفون. وافق على الإذن، أو استعمل «أرفق تسجيل».');
+    });
+  }
+
+  function filePicker(text, accept, onFiles) {
+    var input = el('input', { type: 'file', multiple: '', class: 'visually-hidden' });
+    if (accept) input.setAttribute('accept', accept);
+    input.addEventListener('change', function () {
+      onFiles(Array.prototype.slice.call(input.files));
+      input.value = '';
+    });
+    return el('label', { class: 'btn' }, [el('span', { text: text }), input]);
+  }
+
+  /* أدوات الجواب: نص، تسجيل، مرفقات */
+  function answerBox(answer, opts, card) {
+    var clips = el('div');
+    var mark = function () {
+      card.classList.toggle('done', !!(answer.text.trim() || answer.chips.length || answer.voices.length || answer.files.length));
+    };
+    var redraw = function () {
+      clips.textContent = '';
+      answer.voices.forEach(function (v, i) {
+        clips.appendChild(el('div', { class: 'clip' }, [
+          el('audio', { controls: '', src: URL.createObjectURL(v.blob) }),
+          el('button', { type: 'button', text: 'امسح', onclick: function () {
+            if (confirm('تمسح هالتسجيل؟')) { answer.voices.splice(i, 1); changed(); redraw(); }
+          } })
+        ]));
+      });
+      answer.files.forEach(function (f, i) {
+        clips.appendChild(el('div', { class: 'clip' }, [
+          el('span', { text: '📎 ' + f.name }),
+          el('button', { type: 'button', text: 'شيل', onclick: function () { answer.files.splice(i, 1); changed(); redraw(); } })
+        ]));
+      });
+      mark();
+    };
+
+    var nodes = [];
+    if (opts.chips) {
+      var row = el('div', { class: 'row' });
+      opts.chips.forEach(function (name) {
+        var chip = el('button', { type: 'button', class: 'chip', text: name });
+        chip.addEventListener('click', function () {
+          var on = answer.chips.indexOf(name) > -1;
+          if (opts.multi) {
+            if (on) answer.chips.splice(answer.chips.indexOf(name), 1); else answer.chips.push(name);
+          } else answer.chips = on ? [] : [name];
+          paint(); changed(); mark();
+        });
+        row.appendChild(chip);
+      });
+      var paint = function () {
+        Array.prototype.forEach.call(row.children, function (c) {
+          var on = answer.chips.indexOf(c.textContent) > -1;
+          c.classList.toggle('on', on);
+          c.setAttribute('aria-pressed', on);
+        });
+      };
+      paint();
+      nodes.push(row);
+    }
+
+    var text = opts.input
+      ? el('input', { type: opts.input, dir: 'ltr', placeholder: 'name@gmail.com' })
+      : el('textarea', { rows: '1', placeholder: 'أو اكتب هون…' });
+    text.value = answer.text;
+    text.addEventListener('input', function () { answer.text = text.value; changed(); mark(); });
+    nodes.push(text);
+
+    var actions = el('div', { class: 'row' });
+    if (window.MediaRecorder && navigator.mediaDevices) {
+      var label = el('span', { text: 'سجّل بصوتك' });
+      var rec = el('button', { type: 'button', class: 'rec' }, [el('span', { class: 'dot' }), label]);
+      rec.addEventListener('click', function () { toggleRecord(rec, label, answer, redraw); });
+      actions.appendChild(rec);
+    }
+    var fallback = filePicker('🎙 أرفق تسجيل', 'audio/*', function (list) {
+      list.forEach(function (f) { answer.voices.push({ blob: f, type: f.type || f.name.split('.').pop().toLowerCase() }); });
+      changed(); redraw();
+    });
+    fallback.classList.add('fallback');
+    fallback.hidden = canRecord;
+    actions.appendChild(fallback);
+    if (opts.files) {
+      actions.appendChild(filePicker('📎 ' + (opts.fileLabel || 'أرفق ملف أو صورة'), '', function (list) {
+        list.forEach(function (f) { answer.files.push({ name: f.name, blob: f }); });
+        changed(); redraw();
+      }));
+    }
+    nodes.push(actions, clips);
+    redraw();
+    return nodes;
+  }
+
+  /* ---------- رسم الصفحة ---------- */
+
+  function clinicCard(clinic, index) {
+    var card = el('section', { class: 'card' });
+    var name = el('input', { type: 'text', placeholder: 'اسم العيادة', 'aria-label': 'اسم العيادة' });
+    var email = el('input', { type: 'email', dir: 'ltr', placeholder: 'clinic@example.com', 'aria-label': 'الإيميل اللي بتبعت منه' });
+    name.value = clinic.name;
+    email.value = clinic.email;
+    name.addEventListener('input', function () { clinic.name = name.value; changed(); });
+    email.addEventListener('input', function () { clinic.email = email.value; changed(); });
+    card.appendChild(el('h3', { text: 'العيادة ' + (index + 1) }));
+    card.appendChild(name);
+    card.appendChild(el('p', { class: 'hint', text: 'الإيميل اللي بتبعتلك منه جدول المواعيد:' }));
+    card.appendChild(email);
+    card.appendChild(el('p', { class: 'hint', text: 'أهم شي: أرفق نسخة من جدول قديم بعد ما تبدّل الأسماء والأرقام بوهمية، وخلّي شكله متل ما وصلك (إكسل أو PDF أو صورة شاشة). وإذا بيبعتوا تعديل أو إلغاء، أرفق مثال.' }));
+    answerBox(clinic.answer, { files: true, fileLabel: 'أرفق جدول العيادة' }, card).forEach(function (n) { card.appendChild(n); });
+    return card;
+  }
+
+  function render() {
+    form.textContent = '';
+    var who = el('input', { type: 'text', placeholder: 'اسمك', 'aria-label': 'اسمك' });
+    who.value = data.name;
+    who.addEventListener('input', function () { data.name = who.value; changed(); });
+    form.appendChild(el('section', { class: 'card' }, [el('h3', { text: 'حضرتك' }), who]));
+
+    form.appendChild(el('h2', { text: 'العيادات' }));
+    data.clinics.forEach(function (c, i) { form.appendChild(clinicCard(c, i)); });
+    form.appendChild(el('button', { type: 'button', text: '+ عيادة تانية', onclick: function () {
+      var c = blankClinic();
+      data.clinics.push(c);
+      form.insertBefore(clinicCard(c, data.clinics.length - 1), this);
+      changed();
+    } }));
+
+    SECTIONS.forEach(function (s) {
+      form.appendChild(el('h2', { text: s[0] }));
+      s[1].forEach(function (item) {
+        var answer = data.answers[item.id] || (data.answers[item.id] = blankAnswer());
+        var card = el('section', { class: 'card', 'data-q': item.id }, [el('h3', { text: item.q })]);
+        if (item.hint) card.appendChild(el('p', { class: 'hint', text: item.hint }));
+        answerBox(answer, item, card).forEach(function (n) { card.appendChild(n); });
+        form.appendChild(card);
+      });
+    });
+    progress();
+  }
+
+  function progress() {
+    var done = form.querySelectorAll('.card.done').length;
+    statusEl.textContent = done ? 'جاوبت على ' + done + '. بينحفظ لحاله على جهازك.' : 'ابدا من وين ما بدك.';
+  }
+
+  /* ---------- ملف ZIP (بلا ضغط) ---------- */
+
+  var CRC = [];
+  for (var n = 0; n < 256; n++) {
+    var c = n;
+    for (var k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    CRC[n] = c >>> 0;
+  }
+  function crc32(bytes) {
+    var c = 0xffffffff;
+    for (var i = 0; i < bytes.length; i++) c = CRC[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  function record(size, fields) {
+    var view = new DataView(new ArrayBuffer(size)), at = 0;
+    fields.forEach(function (f) {
+      if (f[0] === 2) view.setUint16(at, f[1], true); else view.setUint32(at, f[1], true);
+      at += f[0];
+    });
+    return new Uint8Array(view.buffer);
+  }
+  function zip(entries) {
+    var parts = [], central = [], offset = 0, encoder = new TextEncoder(), now = new Date();
+    var time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    var date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    entries.forEach(function (e) {
+      var name = encoder.encode(e.name), crc = crc32(e.bytes), size = e.bytes.length;
+      var common = [[2, 20], [2, 0x0800], [2, 0], [2, time], [2, date], [4, crc], [4, size], [4, size], [2, name.length], [2, 0]];
+      var local = record(30, [[4, 0x04034b50]].concat(common));
+      parts.push(local, name, e.bytes);
+      central.push(record(46, [[4, 0x02014b50], [2, 20]].concat(common, [[2, 0], [2, 0], [2, 0], [4, 0], [4, offset]])), name);
+      offset += local.length + name.length + size;
+    });
+    var length = central.reduce(function (a, b) { return a + b.length; }, 0);
+    var end = record(22, [[4, 0x06054b50], [2, 0], [2, 0], [2, entries.length], [2, entries.length], [4, length], [4, offset], [2, 0]]);
+    return new Blob(parts.concat(central, [end]), { type: 'application/zip' });
+  }
+
+  /* ---------- تجهيز الملف ---------- */
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (ch) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]; });
+  }
+  function bytesOf(blob) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(new Uint8Array(r.result)); };
+      r.onerror = function () { reject(r.error); };
+      r.readAsArrayBuffer(blob);
+    });
+  }
+  function extension(type) {
+    var box = String(type).split(';')[0]; /* «audio/webm;codecs=opus» هو webm مش ogg */
+    return /mp4|m4a|aac/.test(box) ? 'm4a' : /ogg|opus/.test(box) ? 'ogg' : /mpeg/.test(box) ? 'mp3' : /wav/.test(box) ? 'wav' : 'webm';
+  }
+  function safeName(name) { return name.replace(/[\\\/:*?"<>|\x00-\x1f]/g, '_').slice(-80); }
+
+  function collect() {
+    var blocks = [];
+    data.clinics.forEach(function (c, i) {
+      var head = [c.name && 'الاسم: ' + c.name, c.email && 'الإيميل: ' + c.email].filter(Boolean);
+      blocks.push({ key: 'clinic' + (i + 1), title: 'العيادة ' + (i + 1), extra: head, answer: c.answer });
+    });
+    SECTIONS.forEach(function (s) {
+      s[1].forEach(function (item) {
+        blocks.push({ key: item.id, title: item.q, extra: [], answer: data.answers[item.id] || blankAnswer() });
+      });
+    });
+    return blocks.filter(function (b) {
+      var a = b.answer;
+      return b.extra.length || a.text.trim() || a.chips.length || a.voices.length || a.files.length;
+    });
+  }
+
+  function buildZip() {
+    var entries = [], jobs = [], used = 0;
+    var text = ['طلبات البرنامج' + (data.name ? ' — ' + data.name : ''), new Date().toISOString().slice(0, 10), ''];
+    var html = ['<!DOCTYPE html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>الأجوبة</title>' +
+      '<body style="font:16px/1.7 Segoe UI,Tahoma,sans-serif;max-width:700px;margin:20px auto;padding:0 14px">' +
+      '<h1>طلبات البرنامج' + (data.name ? ' — ' + esc(data.name) : '') + '</h1>'];
+    var add = function (path, blob) {
+      var slot = { name: path, bytes: null };
+      entries.push(slot);
+      jobs.push(bytesOf(blob).then(function (b) { slot.bytes = b; }));
+    };
+    var blocks = collect();
+    blocks.forEach(function (b) {
+      var a = b.answer;
+      var lines = b.extra.concat(a.chips.length ? [a.chips.join('، ')] : [], a.text.trim() ? [a.text.trim()] : []);
+      text.push('## ' + b.title);
+      html.push('<h2 style="font-size:18px;border-top:1px solid #ccc;padding-top:12px">' + esc(b.title) + '</h2>');
+      lines.forEach(function (l) { text.push(l); html.push('<p style="white-space:pre-wrap">' + esc(l) + '</p>'); });
+      a.voices.forEach(function (v, i) {
+        var path = 'voice/' + b.key + '_' + (i + 1) + '.' + extension(v.type);
+        add(path, v.blob);
+        text.push('[تسجيل صوتي: ' + path + ']');
+        html.push('<p><audio controls src="' + path + '"></audio></p>');
+      });
+      a.files.forEach(function (f) {
+        var path = 'files/' + b.key + '_' + (++used) + '_' + safeName(f.name);
+        add(path, f.blob);
+        text.push('[مرفق: ' + path + ']');
+        html.push('<p><a href="' + esc(encodeURI(path).replace(/#/g, '%23')) + '">📎 ' + esc(f.name) + '</a></p>');
+      });
+      text.push('');
+    });
+    add('الأجوبة.html', new Blob([html.join('\n')], { type: 'text/html' }));
+    add('الأجوبة.txt', new Blob(['\ufeff' + text.join('\r\n')], { type: 'text/plain' }));
+    return Promise.all(jobs).then(function () { return { blob: zip(entries), count: blocks.length }; });
+  }
+
+  function download(blob, name) {
+    var a = el('a', { href: URL.createObjectURL(blob), download: name });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function showResult(made) {
+    var name = 'طلبات_العيادة_' + new Date().toISOString().slice(0, 10) + '.zip';
+    var box = document.getElementById('result');
+    box.textContent = '';
+    box.hidden = false;
+    var file = new File([made.blob], name, { type: 'application/zip' });
+    var canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+    box.appendChild(el('h2', { text: 'الملف جاهز ✅', style: 'margin-top:0' }));
+    box.appendChild(el('p', { text: 'فيه ' + made.count + ' أجوبة مع التسجيلات والمرفقات (' + Math.max(0.1, made.blob.size / 1048576).toFixed(1) + ' ميغا). نزّله وابعته إلنا على واتساب كـ«مستند».' }));
+    var row = el('div', { class: 'row' });
+    if (canShare) {
+      row.appendChild(el('button', { type: 'button', class: 'primary', text: 'ابعته (واتساب أو غيره)', onclick: function () {
+        navigator.share({ files: [file], title: 'طلبات البرنامج' }).catch(function () {});
+      } }));
+    }
+    row.appendChild(el('button', { type: 'button', class: canShare ? '' : 'primary', text: 'نزّل الملف', onclick: function () { download(made.blob, name); } }));
+    box.appendChild(row);
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    window.lastPackage = made.blob;
+  }
+
+  document.getElementById('build').addEventListener('click', function () {
+    var button = this;
+    var finish = function () {
+      if (!collect().length) { alert('لسا ما جاوبت على شي.'); return; }
+      button.disabled = true;
+      buildZip().then(showResult, function () {
+        alert('ما قدرت أجهّز الملف. يمكن في مرفق انتقل من مكانه: شيله وأرفقه من جديد.');
+      }).then(function () { button.disabled = false; });
+    };
+    /* إذا في تسجيل شغّال منوقّفه وبعدين منجهّز */
+    if (recorder) {
+      var media = recorder.media, stop = media.onstop;
+      media.onstop = function () { stop(); finish(); };
+      media.stop();
+    } else finish();
+  });
+
+  if (!canRecord) document.getElementById('nomic').hidden = false;
+  openDb().then(loadDraft).then(function () {
+    if (!db) document.getElementById('nosave').hidden = false;
+    render();
+  });
+})();
+</script>
+</body>
+</html>
